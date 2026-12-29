@@ -3,6 +3,7 @@ import type { T } from '../i18n'
 import type { Compared } from '../load'
 import type { PageSource } from '../pdf/source'
 import { boxesOf, type Box } from './marks'
+import { FOCUS, follow, makeKnots, sharedPlaces, type Knot, type Place } from './scrollSync'
 
 interface Props {
   data: Compared
@@ -11,12 +12,14 @@ interface Props {
   jump: number
   onPick: (id: number) => void
   narrow: boolean
+  /** Scroll both panels together. */
+  sync: boolean
   t: T
 }
 
 type Mark = Box & { id: number }
 
-export function Pages({ data, sources, current, jump, onPick, narrow, t }: Props) {
+export function Pages({ data, sources, current, jump, onPick, narrow, sync, t }: Props) {
   const [side, setSide] = useState<'a' | 'b'>('b')
   const boxes = useMemo(() => {
     const of = (s: 'a' | 'b'): Mark[] => data.result.changes.flatMap((c) => boxesOf(data[s].blocks, c[s]).map((x) => ({ ...x, id: c.id })))
@@ -24,18 +27,69 @@ export function Pages({ data, sources, current, jump, onPick, narrow, t }: Props
   }, [data])
   const cols = { a: useRef<HTMLDivElement>(null), b: useRef<HTMLDivElement>(null) }
 
+  const topOf = (s: 'a' | 'b', { page, y }: Place) => {
+    const el = cols[s].current?.querySelector<HTMLElement>(`[data-page="${page}"]`)
+    return el ? el.offsetTop + (y * el.clientWidth) / sources[s].pages[page].width - cols[s].current!.clientHeight * FOCUS : null
+  }
+
+  const places = useMemo(() => sharedPlaces(data), [data])
+  const knots = useRef<{ key: string; places: typeof places; list: Knot[] }>(null)
+  /** Where this panel was put by the other one. A scroll event at that position is only its echo. */
+  const placed = useRef<{ a: number | null; b: number | null }>({ a: null, b: null })
+  const lead = useRef<'a' | 'b'>('a')
+
+  /** Brings the other panel to the passage that `from` shows. */
+  const align = (from: 'a' | 'b') => {
+    const [a, b] = [cols.a.current, cols.b.current]
+    if (!a || !b) return
+    const key = [a, b].map((c) => [c.clientWidth, c.clientHeight, c.scrollHeight]).join()
+    if (knots.current?.key !== key || knots.current.places !== places) {
+      const pairs = places.map((p) => [topOf('a', p.a) ?? 0, topOf('b', p.b) ?? 0] as Knot)
+      knots.current = { key, places, list: makeKnots(pairs, a.scrollHeight - a.clientHeight, b.scrollHeight - b.clientHeight) }
+    }
+    const to = from === 'a' ? 'b' : 'a'
+    const other = cols[to].current!
+    other.scrollTop = follow(knots.current.list, from, cols[from].current!.scrollTop)
+    // Read it back, because the browser may round it.
+    placed.current[to] = other.scrollTop
+  }
+
+  const onScroll = (s: 'a' | 'b') => {
+    const at = placed.current[s]
+    if (sync && at !== null && Math.abs(cols[s].current!.scrollTop - at) < 1) return
+    placed.current[s] = null
+    lead.current = s
+    if (sync) align(s)
+  }
+
+  useEffect(() => {
+    placed.current = { a: null, b: null }
+    if (!sync || !cols.a.current) return
+    // Runs at once, and again when the panels change size.
+    const ro = new ResizeObserver(() => align(lead.current))
+    ro.observe(cols.a.current)
+    align(lead.current)
+    return () => ro.disconnect()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sync, places, narrow])
+
   useEffect(() => {
     if (current < 0) return
     // On a phone, show the side where the change can be seen.
     if (narrow && !boxes[side].some((x) => x.id === current)) return setSide(side === 'a' ? 'b' : 'a')
-    for (const s of ['a', 'b'] as const) {
-      const col = cols[s].current
-      if (!col) continue
+    const show = (s: 'a' | 'b') => {
       const own = boxes[s].find((x) => x.id === current) ?? nearest(boxes[s], current)
-      const page = own && col.querySelector<HTMLElement>(`[data-page="${own.page}"]`)
-      if (!own || !page) continue
-      const k = page.clientWidth / sources[s].pages[own.page].width
-      col.scrollTo({ top: page.offsetTop + own.y * k - col.clientHeight * 0.4, behavior: 'smooth' })
+      const top = own && topOf(s, own)
+      if (top != null) cols[s].current!.scrollTo({ top, behavior: 'smooth' })
+    }
+    if (sync && !narrow) {
+      // One panel leads and the other follows it, as when the reader scrolls.
+      const s = boxes.b.some((x) => x.id === current) ? 'b' : 'a'
+      align(s)
+      show(s)
+    } else {
+      show('a')
+      show('b')
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current, jump, side, boxes])
@@ -51,7 +105,7 @@ export function Pages({ data, sources, current, jump, onPick, narrow, t }: Props
       <div className="cols">
         {(['a', 'b'] as const).map((s) =>
           narrow && s !== side ? null : (
-            <div key={s} className="col" ref={cols[s]} tabIndex={0} aria-label={s === 'a' ? t.versionA : t.versionB}>
+            <div key={s} className="col" ref={cols[s]} onScroll={() => onScroll(s)} tabIndex={0} aria-label={s === 'a' ? t.versionA : t.versionB}>
               {sources[s].pages.map((_, i) => (
                 <PageView key={i} source={sources[s]} page={i} marks={boxes[s].filter((x) => x.page === i)} tone={s === 'a' ? 'del' : 'ins'} current={current} onPick={onPick} />
               ))}

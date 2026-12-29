@@ -53,6 +53,7 @@ export function App() {
   const narrow = useMedia('(max-width: 760px)')
   const [chosen, setChosen] = useState<Mode | null>(null)
   const [fold, setFold] = useState(true)
+  const [sync, setSync] = useState(() => localStorage.getItem('sync') === '1')
   const [current, setCurrent] = useState(-1)
   const [jump, setJump] = useState(0)
   const [drag, setDrag] = useState(false)
@@ -228,7 +229,7 @@ export function App() {
   useEffect(() => {
     if (!data) return
     const key = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement).tagName)) return
+      if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement).matches?.('input:not([type=checkbox]), textarea, select')) return
       if (e.key === 'n' || e.key === 'j') step(1)
       else if (e.key === 'p' || e.key === 'k') step(-1)
       else return
@@ -335,6 +336,12 @@ export function App() {
               {mode !== 'pages' && (
                 <label className="check"><input type="checkbox" checked={fold} onChange={(e) => setFold(e.target.checked)} />{t.fold}</label>
               )}
+              {mode === 'pages' && !narrow && (
+                <label className="check"><input type="checkbox" checked={sync} onChange={(e) => {
+                  setSync(e.target.checked)
+                  localStorage.setItem('sync', e.target.checked ? '1' : '0')
+                }} />{t.syncScroll}</label>
+              )}
               <details className="menu">
                 <summary>{t.options}</summary>
                 <div>
@@ -351,7 +358,7 @@ export function App() {
             <div className="body">
               <div className="main">
                 {mode === 'pages' && sources ? (
-                  <Pages data={data} sources={sources} current={current} jump={jump} onPick={goTo} narrow={narrow} t={t} />
+                  <Pages data={data} sources={sources} current={current} jump={jump} onPick={goTo} narrow={narrow} sync={sync} t={t} />
                 ) : (
                   <Results data={data} mode={mode as 'split' | 'inline'} fold={fold} current={current} onPick={setCurrent} t={t} />
                 )}

@@ -73,6 +73,104 @@ test('compares PDFs with a text layer and marks the original pages', async ({ pa
   await expect(page.locator('.mark.del')).toHaveCount(3)
 })
 
+/** A PDF with a text layer: one line for each entry, 40 lines to a page. */
+const makePdf = (lines: string[]) => {
+  const pages = Array.from({ length: Math.ceil(lines.length / 40) }, (_, i) => lines.slice(i * 40, i * 40 + 40))
+  const objs = ['<</Type/Catalog/Pages 2 0 R>>', `<</Type/Pages/Count ${pages.length}/Kids[${pages.map((_, i) => `${4 + i * 2} 0 R`).join(' ')}]>>`, '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>']
+  for (const [i, p] of pages.entries()) {
+    const body = p.map((x, k) => `BT /F1 11 Tf 60 ${780 - k * 18} Td (${x}) Tj ET`).join('\n')
+    objs.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 3 0 R>>>>/Contents ${5 + i * 2} 0 R>>`, `<</Length ${body.length}>>stream\n${body}\nendstream`)
+  }
+  let out = '%PDF-1.4\n'
+  const at = objs.map((o, i) => {
+    const pos = out.length
+    out += `${i + 1} 0 obj${o}endobj\n`
+    return pos
+  })
+  const xref = out.length
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}trailer<</Size ${objs.length + 1}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF`
+  return Buffer.from(out, 'latin1')
+}
+
+test('scrolls the original pages together only when asked to', async ({ page }) => {
+  const words = 'river stone lantern paper window garden market winter summer bridge'.split(' ')
+  const line = (i: number) => `${i}. ${Array.from({ length: 7 }, (_, k) => words[(i * 3 + k * k + (i >> 2)) % 10]).join(' ')}.`
+  const a = Array.from({ length: 200 }, (_, i) => line(i))
+  // Version B is one page longer from line 60 on, and has a changed word near the end.
+  const b = [...a.slice(0, 60), ...Array.from({ length: 40 }, (_, i) => `New ${i}: a boat passes the old harbour at ${i} o'clock.`), ...a.slice(60)]
+  b[210] = b[210].replace(/\w+\.$/, 'lighthouse.')
+  for (const [id, lines] of [['a', a], ['b', b]] as const) await page.getByTestId(`file-${id}`).setInputFiles({ name: `${id}.pdf`, mimeType: 'application/pdf', buffer: makePdf(lines) })
+  await expect(page.locator('.result')).toBeVisible()
+  const toggle = page.getByRole('checkbox', { name: '同步滚动' })
+  await expect(toggle).toHaveCount(0)
+  await page.getByRole('button', { name: '原件对照' }).click()
+  await expect(toggle).not.toBeChecked()
+
+  const cols = page.locator('.col')
+  const tops = () => cols.evaluateAll((els) => els.map((e) => e.scrollTop))
+  const wheel = async (i: number, dy: number) => {
+    await cols.nth(i).hover()
+    const before = (await tops())[i]
+    await page.mouse.wheel(0, dy)
+    await expect.poll(async () => (await tops())[i]).not.toBe(before)
+    // Wait until both panels have come to rest.
+    let last = ''
+    await expect.poll(async () => { const now = String(await tops()); const same = now === last; last = now; return same }, { intervals: [200] }).toBe(true)
+    return tops()
+  }
+  /** Where the changed word near the end stands in each panel. */
+  const lastWord = () => cols.evaluateAll((els) => els.map((e) => [...e.querySelectorAll('.mark')].at(-1)!.getBoundingClientRect().top))
+
+  // Off: each side on its own.
+  const [a1, b1] = await wheel(0, 500)
+  expect(a1).toBeGreaterThan(300)
+  expect(b1).toBe(0)
+
+  // On: the other side comes along, in both directions, and stays on the same passage.
+  await toggle.check()
+  expect((await tops())[0]).toBe(a1)
+  expect((await tops())[1]).toBeGreaterThan(300)
+  await page.evaluate(() => {
+    const w = window as unknown as { moves: number[] }
+    w.moves = [0, 0]
+    document.querySelectorAll('.col').forEach((c, i) => c.addEventListener('scroll', () => w.moves[i]++))
+  })
+  await cols.nth(0).evaluate((e) => { e.scrollTop = 1500 })
+  await page.waitForTimeout(400)
+  expect((await tops())[0]).toBe(1500)
+  // One move on each side: nothing bounces back.
+  expect(await page.evaluate(() => (window as unknown as { moves: number[] }).moves)).toEqual([1, 1])
+
+  const [a2, b2] = await wheel(1, 700)
+  expect(a2).toBeGreaterThan(1500)
+  expect(b2).toBeGreaterThan(a2)
+  // The keys work although the checkbox has the focus.
+  await page.keyboard.press('p')
+  await expect(page.locator('.mark.on')).toHaveCount(2)
+  await expect.poll(async () => { const [x, y] = await lastWord(); return Math.abs(x - y) }).toBeLessThan(2)
+  await expect(page.locator('.mark.on').first()).toBeInViewport()
+  await wheel(0, -60)
+  const [x, y] = await lastWord()
+  expect(Math.abs(x - y)).toBeLessThan(12)
+
+  // Still so after the window changes size.
+  await page.setViewportSize({ width: 1120, height: 700 })
+  await expect.poll(async () => { const [p, q] = await lastWord(); return Math.abs(p - q) }).toBeLessThan(12)
+
+  // Both ends meet.
+  await wheel(1, -20_000)
+  expect(await tops()).toEqual([0, 0])
+  await wheel(0, 20_000)
+  expect(await cols.evaluateAll((els) => els.map((e) => Math.round(e.scrollHeight - e.clientHeight - e.scrollTop)))).toEqual([0, 0])
+
+  // Off again.
+  await toggle.uncheck()
+  const [a3, b3] = await tops()
+  const [a4, b4] = await wheel(1, -400)
+  expect(a4).toBe(a3)
+  expect(b4).toBeLessThan(b3)
+})
+
 test('compares spreadsheets and slides', async ({ page }) => {
   await upload(page, 'sheet-a.xls', 'sheet-b.xlsx')
   await expect(page.locator('.result')).toBeVisible()
