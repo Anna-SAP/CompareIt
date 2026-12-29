@@ -105,7 +105,7 @@ export function App() {
           got[id] = value
         } catch (e) {
           if (ctl.signal.aborted) return
-          failed[id] = e instanceof ParseError ? t.error[e.code as ParseErrorCode] : t.error.damaged
+          failed[id] = e instanceof ParseError ? t.error[e.code as ParseErrorCode] : t.crash
           console.error(e)
         }
       }

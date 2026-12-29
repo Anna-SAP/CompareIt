@@ -12,6 +12,9 @@ export interface OcrLine extends TextLine {
   ink: Ink
   /** Crop pixels per page unit, and the crop's left edge in page units. */
   scale: number
+  /** Rise of the line per unit of width, and its height across. */
+  slope: number
+  depth: number
 }
 
 /** What stays in memory of a read document so the other version can lean on it. */
@@ -95,7 +98,7 @@ export async function readPages(
           const y = (y0 + Math.min(quad[0][1], quad[1][1])) / scale
           const x1 = Math.max(quad[1][0], quad[2][0]) / scale
           const y1 = (y0 + Math.max(quad[2][1], quad[3][1])) / scale
-          rec.lines.push({ page, x, y, w: x1 - x, h: y1 - y, ...withEdges(r, x, x1 - x, y1 - y), conf: r.conf, ink, scale })
+          rec.lines.push({ page, x, y, w: x1 - x, h: y1 - y, ...withEdges(r, x, x1 - x, y1 - y), conf: r.conf, ink, scale, slope: slopeOf(quad), depth: Math.hypot(quad[3][0] - quad[0][0], quad[3][1] - quad[0][1]) / scale })
         }),
       )
       done += rowsHere
@@ -175,7 +178,21 @@ export async function readPages(
   await Promise.all(jobs)
   signal.throwIfAborted()
   rec.lines = dropDoubles(rec.lines)
+  straighten(rec.lines)
   return rec
+}
+
+const slopeOf = (q: [number, number][]) => (q[1][1] - q[0][1]) / Math.max(1, q[1][0] - q[0][0])
+
+/** On a crooked scan the end of one line can sit level with the start of the next. */
+function straighten(lines: OcrLine[]) {
+  for (const page of new Set(lines.map((l) => l.page))) {
+    const own = lines.filter((l) => l.page === page)
+    const long = own.filter((l) => l.w > 6 * l.depth).map((l) => l.slope).sort((a, b) => a - b)
+    const slope = long[long.length >> 1] ?? 0
+    if (Math.abs(slope) < 0.002) continue
+    for (const l of own) l.level = { y: l.y + l.h / 2 - slope * (l.x + l.w / 2) - l.depth / 2, h: l.depth }
+  }
 }
 
 function crop(img: ImageData, h: number): ImageData {
@@ -239,7 +256,7 @@ function copyKnown(ref: OcrRecord, runs: Run[], rec: OcrRecord, i: number, known
       const to = y0 - r.a + r.b - row
       if (to < 0 || to + (y1 - y0) > known.length) continue
       if (!known[to] || !known[Math.min(known.length - 1, to + (y1 - y0) - 1)]) continue
-      rec.lines.push({ ...l, page, y: l.y + (r.b - row - (r.a - s.row)) / scale })
+      rec.lines.push({ ...l, level: undefined, page, y: l.y + (r.b - row - (r.a - s.row)) / scale })
     }
   }
 }

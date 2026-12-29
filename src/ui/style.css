@@ -28,7 +28,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .about a { color: var(--focus); }
 .link { background: none; border: 0; padding: 0; color: var(--focus); text-decoration: underline; text-underline-offset: 3px; border-radius: 3px; }
-.quiet { background: none; border: 0; color: var(--soft); text-decoration: none; padding: 5px 9px; border-radius: 7px; }
+.quiet { background: none; border: 0; color: var(--soft); text-decoration: none; padding: 5px 9px; border-radius: 7px; white-space: nowrap; }
 .quiet:hover { color: var(--ink); }
 .icon { display: inline-flex; }
 .error { color: var(--del-ink); }
@@ -150,8 +150,8 @@ main { max-width: 1480px; margin: 0 auto; padding: 0 24px 64px; }
 .page { position: relative; background: #fff; width: 100%; }
 .page canvas { position: absolute; left: 0; width: 100%; }
 .mark { position: absolute; padding: 0; border-radius: 2px; border: 0; mix-blend-mode: multiply; }
-.mark.del { background: rgb(255 92 70 / 0.34); box-shadow: inset 0 -3px 0 #d1382a; }
-.mark.ins { background: rgb(24 190 165 / 0.32); box-shadow: inset 0 -3px 0 #0b8574; }
+.mark.del { background: rgb(255 92 70 / 0.34); box-shadow: 0 2px 0 #d1382a; }
+.mark.ins { background: rgb(24 190 165 / 0.32); box-shadow: 0 2px 0 #0b8574; }
 .mark.on { outline: 3px solid #2f5bd0; }
 
 .dropping { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: color-mix(in srgb, var(--bg) 78%, transparent); border: 4px dashed var(--focus); pointer-events: none; }

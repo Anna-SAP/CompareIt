@@ -74,6 +74,17 @@ describe('word-level diff', () => {
     ])
   })
 
+  it('accepts a short last line split off as its own paragraph', () => {
+    expect(run('第一天来了四十二位客人，汤在下午两点就卖完\n了。\n菜单有八样。', '第一天来了四十二位客人，汤在下午两点就卖完了。\n菜单有八样。').list).toEqual([])
+  })
+
+  it('separates a changed sentence from a paragraph added or removed after it', () => {
+    const a = '电脑可以带，但请不要接打电话。\n周六有故事会。'
+    const b = '电脑可以带，但请把手机调成静音。\n新开的咖啡角在一楼。\n周六有故事会。'
+    expect(run(a, b).list).toEqual([['不要接打电话', '把手机调成静音'], ['', '新开的咖啡角在一楼。']])
+    expect(run(b, a).list).toEqual([['把手机调成静音', '不要接打电话'], ['新开的咖啡角在一楼。', '']])
+  })
+
   it('does not stitch unrelated paragraphs together through common words', () => {
     const { list } = run('The committee will meet on Friday to review the budget.', 'Our dog ate the homework, so nothing was handed in on time.')
     expect(list).toHaveLength(1)

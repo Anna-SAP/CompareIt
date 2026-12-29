@@ -38,6 +38,7 @@ export function diffBlocks({ a, b, opts, layoutBreaks }: DiffInput): DiffResult 
   dropWeakLinks(delA, insB, ta, tb)
   let hunks = toHunks(delA, insB)
   hunks = mergeChoppy(hunks, ta, tb)
+  hunks = splitAtParagraphs(hunks, ka, kb, ta, tb)
   hunks = settleBorders(hunks, ta, tb, a, b)
   slide(hunks, ka, kb, ta, tb)
 
@@ -167,24 +168,25 @@ function blockWeights(t: Tokens) {
 function dropWeakLinks(delA: Uint8Array, insB: Uint8Array, ta: Tokens, tb: Tokens) {
   const wa = blockWeights(ta)
   const wb = blockWeights(tb)
-  let run: [number, number][] = []
-  let weight = 0
+  const runs: { pairs: [number, number][]; weight: number }[] = []
+  eachMatch(delA, insB, (i, j) => {
+    let r = runs[runs.length - 1]
+    if (!r || ta.block[r.pairs[0][0]] !== ta.block[i] || tb.block[r.pairs[0][1]] !== tb.block[j]) runs.push((r = { pairs: [], weight: 0 }))
+    r.pairs.push([i, j])
+    r.weight += weightOf(ta, i)
+  })
+  const follows = (p?: [number, number], q?: [number, number]) => !!p && !!q && p[0] + 1 === q[0] && p[1] + 1 === q[1]
   const drops: [number, number][] = []
-  const close = () => {
-    if (!run.length) return
-    const [i, j] = run[0]
+  runs.forEach(({ pairs, weight }, n) => {
+    const [i, j] = pairs[0]
     const x = wa[ta.block[i]]
     const y = wb[tb.block[j]]
-    if (weight < 0.25 * Math.min(x, y) || (weight < 5 && weight < 0.3 * Math.max(x, y))) drops.push(...run)
-    run = []
-    weight = 0
-  }
-  eachMatch(delA, insB, (i, j) => {
-    if (run.length && (ta.block[run[0][0]] !== ta.block[i] || tb.block[run[0][1]] !== tb.block[j])) close()
-    run.push([i, j])
-    weight += weightOf(ta, i)
+    if (weight >= 0.25 * Math.min(x, y) && (weight >= 5 || weight >= 0.3 * Math.max(x, y))) return
+    // A short last line that is a paragraph of its own on one side only.
+    const whole = weight >= 0.9 * Math.min(x, y)
+    if (whole && (follows(runs[n - 1]?.pairs.at(-1), pairs[0]) || follows(pairs.at(-1), runs[n + 1]?.pairs[0]))) return
+    drops.push(...pairs)
   })
-  close()
   for (const [i, j] of drops) (delA[i] = 1), (insB[j] = 1)
 }
 
@@ -236,6 +238,46 @@ function mergeChoppy(hunks: Hunk[], ta: Tokens, tb: Tokens): Hunk[] {
     }
     out.push({ ...h })
   }
+  return out
+}
+
+/**
+ * "old words." → "new words.¶ A whole new paragraph." comes out of the diff as
+ * one change, because the last full stop is what matched. Reads better as a
+ * change in the sentence plus an added paragraph; same for removed ones.
+ */
+function splitAtParagraphs(hunks: Hunk[], ka: Int32Array, kb: Int32Array, ta: Tokens, tb: Tokens): Hunk[] {
+  const out: Hunk[] = []
+  hunks.forEach((h, n) => {
+    const next = hunks[n + 1]
+    /** x: the side that stays in one paragraph, y: the side with more of them. */
+    const cut = (kx: Int32Array, tx: Tokens, x0: number, x1: number, xLimit: number, ky: Int32Array, ty: Tokens, y0: number, y1: number) => {
+      if (x0 === x1 || y0 === y1 || tx.block[x0] !== tx.block[x1 - 1]) return null
+      const first = ty.block[y0]
+      if (first === ty.block[y1 - 1]) return null
+      let tail = 0
+      while (x1 + tail < tx.n && tx.block[x1 + tail] === tx.block[x0]) tail++
+      if (tail > 3 || x1 + tail > xLimit) return null
+      let end = y0
+      while (end < y1 && ty.block[end] === first) end++
+      if (end - tail <= y0 || (y1 + tail < ty.n && ty.block[y1 + tail] === ty.block[y1 - 1])) return null
+      for (let i = 0; i < tail; i++) if (kx[x1 + i] !== ky[end - tail + i]) return null
+      return { tail, end }
+    }
+    const b = cut(ka, ta, h.a0, h.a1, next?.a0 ?? ta.n, kb, tb, h.b0, h.b1)
+    if (b) {
+      out.push({ a0: h.a0, a1: h.a1, b0: h.b0, b1: b.end - b.tail })
+      out.push({ a0: h.a1 + b.tail, a1: h.a1 + b.tail, b0: b.end, b1: h.b1 + b.tail })
+      return
+    }
+    const a = cut(kb, tb, h.b0, h.b1, next?.b0 ?? tb.n, ka, ta, h.a0, h.a1)
+    if (a) {
+      out.push({ a0: h.a0, a1: a.end - a.tail, b0: h.b0, b1: h.b1 })
+      out.push({ a0: a.end, a1: h.a1 + a.tail, b0: h.b1 + a.tail, b1: h.b1 + a.tail })
+      return
+    }
+    out.push(h)
+  })
   return out
 }
 

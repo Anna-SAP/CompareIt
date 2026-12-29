@@ -15,14 +15,20 @@ export interface TextLine {
   size?: number
   /** Starts with a list bullet that was taken off the text. */
   bullet?: boolean
+  /** Position and height with the slant of a crooked scan taken out. */
+  level?: { y: number; h: number }
 }
+
+const top = (l: TextLine) => l.level?.y ?? l.y
+const tall = (l: TextLine) => l.level?.h ?? l.h
+const mid = (l: TextLine) => top(l) + tall(l) / 2
 
 const median = (v: number[]) => (v.length ? [...v].sort((a, b) => a - b)[v.length >> 1] : 0)
 
 /** Reading order for recognized lines: columns of running text first, otherwise row by row. */
 export function readingOrder(lines: TextLine[]): TextLine[] {
   if (lines.length < 2) return lines
-  const h = median(lines.map((l) => l.h))
+  const h = median(lines.map((l) => tall(l)))
   const byX = [...lines].sort((a, b) => a.x - b.x)
   let right = byX[0].x + byX[0].w
   for (let i = 1; i < byX.length; i++) {
@@ -31,7 +37,7 @@ export function readingOrder(lines: TextLine[]): TextLine[] {
       const r = byX.slice(i)
       const prose = (s: TextLine[]) => s.length >= 3 && median(s.map((q) => q.w)) > 6 * h
       if (prose(l) && prose(r)) {
-        const span = (s: TextLine[]) => [Math.min(...s.map((q) => q.y)), Math.max(...s.map((q) => q.y + q.h))]
+        const span = (s: TextLine[]) => [Math.min(...s.map((q) => top(q))), Math.max(...s.map((q) => top(q) + tall(q)))]
         const [a0, a1] = span(l)
         const [b0, b1] = span(r)
         if (Math.min(a1, b1) - Math.max(a0, b0) > 0.4 * Math.min(a1 - a0, b1 - b0)) return [...readingOrder(l), ...readingOrder(r)]
@@ -39,13 +45,13 @@ export function readingOrder(lines: TextLine[]): TextLine[] {
     }
     right = Math.max(right, byX[i].x + byX[i].w)
   }
-  const byY = [...lines].sort((a, b) => a.y - b.y)
-  let bottom = byY[0].y + byY[0].h
+  const byY = [...lines].sort((a, b) => top(a) - top(b))
+  let bottom = top(byY[0]) + tall(byY[0])
   let cut = 0
   let widest = h * 0.7
   for (let i = 1; i < byY.length; i++) {
-    if (byY[i].y - bottom > widest) (widest = byY[i].y - bottom), (cut = i)
-    bottom = Math.max(bottom, byY[i].y + byY[i].h)
+    if (top(byY[i]) - bottom > widest) (widest = top(byY[i]) - bottom), (cut = i)
+    bottom = Math.max(bottom, top(byY[i]) + tall(byY[i]))
   }
   if (cut) return [...readingOrder(byY.slice(0, cut)), ...readingOrder(byY.slice(cut))]
   return rowsOf(byY).flat()
@@ -54,8 +60,7 @@ export function readingOrder(lines: TextLine[]): TextLine[] {
 function rowsOf(byY: TextLine[]): TextLine[][] {
   const rows: TextLine[][] = []
   for (const l of byY) {
-    const mid = l.y + l.h / 2
-    const row = rows.find((r) => r.every((q) => Math.abs(q.y + q.h / 2 - mid) < 0.5 * Math.min(q.h, l.h) + 1))
+    const row = rows.find((r) => r.every((q) => Math.abs(mid(q) - mid(l)) < 0.5 * Math.min(tall(q), tall(l)) + 1))
     if (row) row.push(l)
     else rows.push([l])
   }
@@ -68,10 +73,10 @@ export function joinRows(lines: TextLine[]): TextLine[] {
   const out: TextLine[] = []
   for (const l of lines) {
     const p = out[out.length - 1]
-    if (p && p.page === l.page && Math.abs(p.y + p.h / 2 - l.y - l.h / 2) < 0.5 * Math.min(p.h, l.h) && l.x > p.x + p.w * 0.5) {
+    if (p && p.page === l.page && Math.abs(mid(p) - mid(l)) < 0.5 * Math.min(tall(p), tall(l)) && l.x > p.x + p.w * 0.5) {
       const gap = l.x - p.x - p.w
-      if (gap > -0.8 * l.h) {
-        const sep = gap > 1.5 * l.h ? '\t' : glue(p.text, l.text)
+      if (gap > -0.8 * tall(l)) {
+        const sep = gap > 1.5 * tall(l) ? '\t' : glue(p.text, l.text)
         const xs = p.xs.slice(0, -1)
         for (let i = 0; i <= sep.length; i++) xs.push(p.xs[p.xs.length - 1])
         out[out.length - 1] = {
@@ -106,7 +111,7 @@ export function linesToBlocks(all: TextLine[]): Block[] {
   const lines = joinRows(all).filter((l) => l.text.trim())
   const blocks: Block[] = []
   if (!lines.length) return blocks
-  const size = (l: TextLine) => l.size ?? l.h
+  const size = (l: TextLine) => l.size ?? tall(l)
   const body = median(lines.map(size))
   let cur: { text: string; segs: Seg[]; last: TextLine; pitch: number; sizes: number[]; bullet?: boolean } | null = null
   const flush = () => {
@@ -136,7 +141,7 @@ export function linesToBlocks(all: TextLine[]): Block[] {
       const flows = full && alike && !p.text.includes('\t') && !l.text.includes('\t') && !l.bullet && !BULLET.test(l.text)
       let joinIt = false
       if (p.page === l.page) {
-        const pitch = l.y + l.h / 2 - p.y - p.h / 2
+        const pitch = mid(l) - mid(p)
         const steady = pitch > 0.6 * s && pitch < 2.2 * s && (!cur.pitch || Math.abs(pitch - cur.pitch) < 0.22 * cur.pitch + 1)
         joinIt = flows && steady && Math.abs(l.x - p.x) < 4.5 * s
         if (joinIt) cur.pitch = pitch

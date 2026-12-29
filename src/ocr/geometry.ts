@@ -103,7 +103,7 @@ export function boxesFromMap(map: Float32Array, w: number, h: number, thresh = 0
     for (const [y, x] of right) pts.push([x, y])
     let { cx, cy, w: bw, h: bh, angle } = minAreaRect(pts)
     if (Math.min(bw, bh) < 3) continue
-    if (Math.abs(angle) < 0.012) {
+    if (Math.abs(angle) < 0.006) {
       // Practically level: an upright box keeps the pixels untouched.
       const xs = pts.map((q) => q[0])
       const ys = pts.map((q) => q[1])
