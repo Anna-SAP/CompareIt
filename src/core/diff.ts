@@ -250,6 +250,8 @@ function splitAtParagraphs(hunks: Hunk[], ka: Int32Array, kb: Int32Array, ta: To
   const out: Hunk[] = []
   hunks.forEach((h, n) => {
     const next = hunks[n + 1]
+    // The same characters cut into words differently are no change at all.
+    if (joined(ta, h.a0, h.a1)?.s === joined(tb, h.b0, h.b1)?.s && h.a0 < h.a1 && h.b0 < h.b1) return void out.push(h)
     /** x: the side that stays in one paragraph, y: the side with more of them. */
     const cut = (kx: Int32Array, tx: Tokens, x0: number, x1: number, xLimit: number, ky: Int32Array, ty: Tokens, y0: number, y1: number) => {
       if (x0 === x1 || y0 === y1 || tx.block[x0] !== tx.block[x1 - 1]) return null
