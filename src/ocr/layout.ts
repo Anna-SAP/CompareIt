@@ -117,7 +117,7 @@ export function linesToBlocks(all: TextLine[]): Block[] {
   const flush = () => {
     if (!cur) return
     const text = cur.text
-    const big = median(cur.sizes) > body * 1.18 && text.length < 60 && cur.sizes.length < 3
+    const big = Math.min(...cur.sizes) > body * 1.18 && text.length < 60 && cur.sizes.length < 3
     blocks.push({ text, kind: text.includes('\t') ? 'row' : big ? 'h' : cur.bullet || BULLET.test(text) ? 'li' : 'p', segs: cur.segs })
     cur = null
   }
