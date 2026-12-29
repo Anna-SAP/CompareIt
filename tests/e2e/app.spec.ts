@@ -92,7 +92,7 @@ const makePdf = (lines: string[]) => {
   return Buffer.from(out, 'latin1')
 }
 
-test('scrolls the original pages together only when asked to', async ({ page }) => {
+test('scrolls the original pages together unless switched off', async ({ page }) => {
   const words = 'river stone lantern paper window garden market winter summer bridge'.split(' ')
   const line = (i: number) => `${i}. ${Array.from({ length: 7 }, (_, k) => words[(i * 3 + k * k + (i >> 2)) % 10]).join(' ')}.`
   const a = Array.from({ length: 200 }, (_, i) => line(i))
@@ -104,7 +104,7 @@ test('scrolls the original pages together only when asked to', async ({ page }) 
   const toggle = page.getByRole('checkbox', { name: '同步滚动' })
   await expect(toggle).toHaveCount(0)
   await page.getByRole('button', { name: '原件对照' }).click()
-  await expect(toggle).not.toBeChecked()
+  await expect(toggle).toBeChecked()
 
   const cols = page.locator('.col')
   const tops = () => cols.evaluateAll((els) => els.map((e) => e.scrollTop))
@@ -122,6 +122,7 @@ test('scrolls the original pages together only when asked to', async ({ page }) 
   const lastWord = () => cols.evaluateAll((els) => els.map((e) => [...e.querySelectorAll('.mark')].at(-1)!.getBoundingClientRect().top))
 
   // Off: each side on its own.
+  await toggle.uncheck()
   const [a1, b1] = await wheel(0, 500)
   expect(a1).toBeGreaterThan(300)
   expect(b1).toBe(0)
@@ -169,6 +170,13 @@ test('scrolls the original pages together only when asked to', async ({ page }) 
   const [a4, b4] = await wheel(1, -400)
   expect(a4).toBe(a3)
   expect(b4).toBeLessThan(b3)
+
+  // The page remembers the choice.
+  await page.reload()
+  await page.getByRole('button', { name: '图片版 PDF 示例' }).waitFor()
+  for (const [id, lines] of [['a', a], ['b', b]] as const) await page.getByTestId(`file-${id}`).setInputFiles({ name: `${id}.pdf`, mimeType: 'application/pdf', buffer: makePdf(lines) })
+  await page.getByRole('button', { name: '原件对照' }).click()
+  await expect(toggle).not.toBeChecked()
 })
 
 test('compares spreadsheets and slides', async ({ page }) => {

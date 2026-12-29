@@ -53,7 +53,7 @@ export function App() {
   const narrow = useMedia('(max-width: 760px)')
   const [chosen, setChosen] = useState<Mode | null>(null)
   const [fold, setFold] = useState(true)
-  const [sync, setSync] = useState(() => localStorage.getItem('sync') === '1')
+  const [sync, setSync] = useState(() => localStorage.getItem('sync') !== '0')
   const [current, setCurrent] = useState(-1)
   const [jump, setJump] = useState(0)
   const [drag, setDrag] = useState(false)
