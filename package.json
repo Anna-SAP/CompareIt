@@ -1,0 +1,42 @@
+{
+  "name": "compareit",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Word-level comparison of two versions of a text or document, entirely in the browser",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "models": "node scripts/fetch-models.mjs",
+    "predev": "npm run models",
+    "dev": "vite",
+    "prebuild": "npm run models",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "e2e": "playwright test"
+  },
+  "dependencies": {
+    "cfb": "1.2.2",
+    "chardet": "2.2.0",
+    "fflate": "0.8.4",
+    "htmlparser2": "12.0.0",
+    "onnxruntime-web": "1.31.1",
+    "pdfjs-dist": "6.5.438",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "xlsx": "0.18.5"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "typescript": "7.0.2",
+    "vite": "8.4.4",
+    "vitest": "5.1.2"
+  }
+}

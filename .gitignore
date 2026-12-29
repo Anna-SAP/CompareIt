@@ -1,0 +1,9 @@
+node_modules/
+dist/
+public/ocr/
+public/pdfjs/
+public/third-party.txt
+test-results/
+playwright-report/
+*.local
+.DS_Store
