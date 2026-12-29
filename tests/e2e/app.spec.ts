@@ -131,6 +131,8 @@ test('scrolls the original pages together unless switched off', async ({ page })
   await toggle.check()
   expect((await tops())[0]).toBe(a1)
   expect((await tops())[1]).toBeGreaterThan(300)
+  // Let the scroll event of switching it on pass before counting.
+  await page.waitForTimeout(400)
   await page.evaluate(() => {
     const w = window as unknown as { moves: number[] }
     w.moves = [0, 0]
